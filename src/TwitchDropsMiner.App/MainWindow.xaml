@@ -52,7 +52,7 @@
                         VerticalAlignment="Center">
                         <TextBlock
                             x:Name="VersionPillText"
-                            Text="v2.0.2"
+                            Text=""
                             FontSize="11"
                             FontWeight="Medium"
                             Typography.NumeralAlignment="Tabular" />
@@ -159,7 +159,7 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
-                <RowDefinition Height="156" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <!-- Hero Status & Account Card -->
@@ -518,14 +518,24 @@
                         </StackPanel>
                     </Grid>
 
-                    <ScrollViewer x:Name="ConsoleScrollViewer" Grid.Row="1" VerticalScrollBarVisibility="Auto">
-                        <TextBlock
-                            x:Name="ConsoleOutputText"
-                            FontFamily="Consolas"
-                            FontSize="12"
-                            IsTextSelectionEnabled="True"
-                            TextWrapping="Wrap"
-                            Typography.NumeralAlignment="Tabular" />
+                    <ScrollViewer
+                        x:Name="ConsoleScrollViewer"
+                        Grid.Row="1"
+                        Height="120"
+                        VerticalScrollBarVisibility="Auto"
+                        ViewChanged="ConsoleScrollViewer_ViewChanged">
+                        <Grid Background="Transparent" PointerWheelChanged="ConsoleScrollViewer_PointerWheelChanged">
+                            <TextBlock
+                                x:Name="ConsoleOutputText"
+                                FontFamily="Consolas"
+                                FontSize="12"
+                                LineHeight="20"
+                                LineStackingStrategy="BlockLineHeight"
+                                Padding="0,0,12,0"
+                                IsTextSelectionEnabled="True"
+                                TextWrapping="Wrap"
+                                Typography.NumeralAlignment="Tabular" />
+                        </Grid>
                     </ScrollViewer>
                 </Grid>
             </Border>
@@ -1417,17 +1427,6 @@
                                                 <TextBlock Text="Campagnes et comptes liés" FontSize="12" />
                                             </Button>
                                         </StackPanel>
-                                    </StackPanel>
-
-                                    <Border x:Name="OptDiv9" Height="1" />
-
-                                    <StackPanel Spacing="6">
-                                        <TextBlock Text="Comment ça fonctionne" FontSize="13" FontWeight="Medium" />
-                                        <TextBlock
-                                            x:Name="OptHowItWorksText"
-                                            Text="Toutes les 20 secondes, l'application simule le visionnage via les métadonnées HLS (requêtes HEAD uniquement), sans télécharger de vidéo ni d'audio. Jusqu'à 8 WebSockets PubSub suivent 199 chaînes en temps réel et réclament automatiquement vos drops."
-                                            FontSize="11"
-                                            TextWrapping="Wrap" />
                                     </StackPanel>
 
                                     <Border x:Name="OptDiv10" Height="1" />

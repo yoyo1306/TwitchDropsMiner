@@ -9,6 +9,7 @@ namespace TwitchDropsMiner.Core.Storage;
 public static class SettingsStore
 {
     private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
+    private static readonly object IoLock = new();
 
     public static AppSettings Load()
     {
@@ -39,7 +40,7 @@ public static class SettingsStore
         settings.PriorityMode = ReadPriorityMode(obj["priority_mode"]);
 
         settings.Priority = ReadStringList(obj["priority"]);
-        settings.Exclude = new HashSet<string>(ReadStringList(obj["exclude"]), StringComparer.Ordinal);
+        settings.Exclude = new HashSet<string>(ReadStringList(obj["exclude"]), StringComparer.OrdinalIgnoreCase);
 
         settings.Clamp();
         return settings;
@@ -68,10 +69,13 @@ public static class SettingsStore
             ["tray_notifications"] = settings.TrayNotifications,
         };
 
-        string path = AppPaths.SettingsPath;
-        string newPath = path + ".new";
-        File.WriteAllText(newPath, root.ToJsonString(WriteOptions), new UTF8Encoding(false));
-        File.Move(newPath, path, overwrite: true);
+        lock (IoLock)
+        {
+            string path = AppPaths.SettingsPath;
+            string newPath = path + ".new";
+            File.WriteAllText(newPath, root.ToJsonString(WriteOptions), new UTF8Encoding(false));
+            File.Move(newPath, path, overwrite: true);
+        }
     }
 
     private static JsonObject? TryParseJsonObject(string path)
@@ -144,6 +148,7 @@ public static class SettingsStore
 public static class SessionStore
 {
     private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
+    private static readonly object IoLock = new();
 
     public static AuthSession Load()
     {
@@ -232,10 +237,13 @@ public static class SessionStore
             }
         }
 
-        string path = AppPaths.SessionPath;
-        string newPath = path + ".new";
-        File.WriteAllText(newPath, obj.ToJsonString(WriteOptions), new UTF8Encoding(false));
-        File.Move(newPath, path, overwrite: true);
+        lock (IoLock)
+        {
+            string path = AppPaths.SessionPath;
+            string newPath = path + ".new";
+            File.WriteAllText(newPath, obj.ToJsonString(WriteOptions), new UTF8Encoding(false));
+            File.Move(newPath, path, overwrite: true);
+        }
     }
 
     public static void Delete()

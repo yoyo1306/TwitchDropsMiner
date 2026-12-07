@@ -180,8 +180,8 @@ public sealed class PubSubPool : IDisposable
         private string _statusKey = "disconnected";
         private volatile bool _topicsDirty;
         private volatile bool _reconnectRequested;
-        private DateTimeOffset _nextPing = DateTimeOffset.UtcNow;
-        private DateTimeOffset _maxPong = DateTimeOffset.UtcNow.Add(Constants.PingTimeout);
+        private long _nextPingTicks = DateTimeOffset.UtcNow.UtcTicks;
+        private long _maxPongTicks = DateTimeOffset.UtcNow.Add(Constants.PingTimeout).UtcTicks;
 
         public int Index { get; }
 
@@ -334,8 +334,9 @@ public sealed class PubSubPool : IDisposable
                     _reconnectRequested = false;
                     _topicsDirty = true;
                     _submitted.Clear();
-                    _nextPing = DateTimeOffset.UtcNow;
-                    _maxPong = _nextPing.Add(Constants.PingTimeout);
+                    DateTimeOffset now = DateTimeOffset.UtcNow;
+                    Interlocked.Exchange(ref _nextPingTicks, now.UtcTicks);
+                    Interlocked.Exchange(ref _maxPongTicks, now.Add(Constants.PingTimeout).UtcTicks);
                     SetStatus("connected");
 
                     using var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -381,13 +382,17 @@ public sealed class PubSubPool : IDisposable
         private async Task HandlePingAsync(ClientWebSocket ws, CancellationToken ct)
         {
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            if (now >= _nextPing)
+            long nowTicks = now.UtcTicks;
+            long nextPing = Interlocked.Read(ref _nextPingTicks);
+            long maxPong = Interlocked.Read(ref _maxPongTicks);
+
+            if (nowTicks >= nextPing)
             {
-                _nextPing = now.Add(Constants.PingInterval);
-                _maxPong = now.Add(Constants.PingTimeout);
+                Interlocked.Exchange(ref _nextPingTicks, now.Add(Constants.PingInterval).UtcTicks);
+                Interlocked.Exchange(ref _maxPongTicks, now.Add(Constants.PingTimeout).UtcTicks);
                 await SendJsonAsync(ws, new JsonObject { ["type"] = "PING" }, ct).ConfigureAwait(false);
             }
-            else if (now >= _maxPong)
+            else if (nowTicks >= maxPong)
             {
                 LogMessage?.Invoke("WARN", $"WebSocket #{Index + 1} : pas de PONG reçu, reconnexion...");
                 _reconnectRequested = true;
@@ -462,7 +467,7 @@ public sealed class PubSubPool : IDisposable
                     switch (type)
                     {
                         case "PONG":
-                            _maxPong = _nextPing;
+                            Interlocked.Exchange(ref _maxPongTicks, Interlocked.Read(ref _nextPingTicks));
                             break;
                         case "RECONNECT":
                             _reconnectRequested = true;

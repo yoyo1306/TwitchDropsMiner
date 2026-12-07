@@ -15,6 +15,14 @@ $Root = $PSScriptRoot
 $PublishDir = Join-Path $Root 'publish'
 $DistDir = Join-Path $Root 'dist'
 $IssPath = Join-Path $Root 'installer\TwitchDropsMiner.iss'
+$PropsPath = Join-Path $Root 'Directory.Build.props'
+
+[xml]$propsXml = Get-Content -LiteralPath $PropsPath -Raw -Encoding UTF8
+$AppVersion = ($propsXml.Project.PropertyGroup.VersionPrefix | Select-Object -First 1).Trim()
+if ([string]::IsNullOrWhiteSpace($AppVersion)) {
+    throw "Impossible de lire <VersionPrefix> dans $PropsPath"
+}
+Write-Host "Version détectée (Directory.Build.props) : v$AppVersion" -ForegroundColor Cyan
 
 function Invoke-Checked {
     param([string]$File, [string[]]$Arguments)
@@ -80,12 +88,12 @@ $pubSizeMb = [Math]::Round(((Get-ChildItem -Path $PublishDir -Recurse -File | Me
 Write-Host "Dossier publish/ prêt : $pubSizeMb Mo" -ForegroundColor Yellow
 
 if (-not $SkipInstaller) {
-    Write-Host '=== 4. Compilation de l''installateur Inno Setup 6 ===' -ForegroundColor Green
+    Write-Host "=== 4. Compilation de l'installateur Inno Setup 6 (v$AppVersion) ===" -ForegroundColor Green
     $iscc = Find-Iscc
-    Invoke-Checked $iscc @($IssPath)
-    $setupFile = Get-ChildItem -Path $DistDir -Filter 'TwitchDropsMiner-Setup-*.exe' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-    if ($setupFile) {
-        $setupMb = [Math]::Round($setupFile.Length / 1MB, 1)
-        Write-Host "Installateur généré : $($setupFile.FullName) ($setupMb Mo)" -ForegroundColor Green
+    Invoke-Checked $iscc @("/DAppVersion=$AppVersion", $IssPath)
+    $setupFile = Join-Path $DistDir "TwitchDropsMiner-Setup-$AppVersion.exe"
+    if (Test-Path -LiteralPath $setupFile) {
+        $setupMb = [Math]::Round(((Get-Item -LiteralPath $setupFile).Length / 1MB), 1)
+        Write-Host "Installateur généré : $setupFile ($setupMb Mo)" -ForegroundColor Green
     }
 }

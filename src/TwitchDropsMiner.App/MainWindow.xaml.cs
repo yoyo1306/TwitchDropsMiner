@@ -47,6 +47,8 @@ public sealed partial class MainWindow : Window
     private readonly CliOptions _cli;
     private readonly AppSettings _settings;
     private readonly Translator _translator;
+    private const double LogLineHeight = 20.0;
+
     private readonly TwitchMinerEngine _engine;
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _countdownTimer;
     private readonly List<string> _logLines = [];
@@ -118,6 +120,8 @@ public sealed partial class MainWindow : Window
 
     private void ConfigureWindowAndTitleBar()
     {
+        VersionPillText.Text = $"v{Constants.AppVersion}";
+
         if (AppWindowTitleBar.IsCustomizationSupported())
         {
             AppWindow.TitleBar.ExtendsContentIntoTitleBar = true;
@@ -553,7 +557,7 @@ public sealed partial class MainWindow : Window
         foreach (Border div in new[]
         {
             ProgressDivider, OptDiv1, OptDiv2, OptDiv3, OptDivMinTray, OptDiv4, OptDiv5,
-            OptDiv6, OptDiv7, OptDiv8, OptDiv9, OptDiv10,
+            OptDiv6, OptDiv7, OptDiv8, OptDiv10,
         })
         {
             div.Background = dividerBrush;
@@ -570,7 +574,7 @@ public sealed partial class MainWindow : Window
             PriorityListSubtitle, ExcludeListSubtitle, PriorityCountText, ExcludeCountText,
             OptThemeDesc, OptLangDesc, OptAutostartDesc, OptStartTrayDesc, OptMinTrayDesc, OptCloseTrayDesc,
             OptTrayNotifDesc, ProxyStatusText, OptQualityDesc, StoragePathText,
-            OptBadgesDesc, OptAvailCheckDesc, OptAccountSummary, OptHowItWorksText, OptCreditsText,
+            OptBadgesDesc, OptAvailCheckDesc, OptAccountSummary, OptCreditsText,
         })
         {
             tb.Foreground = mutedText;
@@ -974,7 +978,7 @@ public sealed partial class MainWindow : Window
             if (!showExcluded)
             {
                 bool inExclude = _settings.Exclude.Contains(c.Game.Name);
-                bool inPriority = _settings.Priority.Contains(c.Game.Name);
+                bool inPriority = _settings.Priority.Contains(c.Game.Name, StringComparer.OrdinalIgnoreCase);
                 if (inExclude || (priorityOnly && !inPriority)) return false;
             }
             if (!showFinished && c.Finished) return false;
@@ -1310,6 +1314,7 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        _settings.Exclude.Remove(name);
         _settings.Priority.Add(name);
         SettingsStore.Save(_settings);
         RefreshPriorityAndExcludeLists(selectPriorityIndex: _settings.Priority.Count - 1);
@@ -1391,10 +1396,12 @@ public sealed partial class MainWindow : Window
         if (string.IsNullOrEmpty(name)) return;
         ExcludeGameInput.Text = string.Empty;
 
+        _settings.Priority.RemoveAll(p => p.Equals(name, StringComparison.OrdinalIgnoreCase));
         _settings.Exclude.Add(name);
         SettingsStore.Save(_settings);
         var sorted = _settings.Exclude.OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToList();
-        RefreshPriorityAndExcludeLists(selectExcludeIndex: sorted.IndexOf(name));
+        int idx = sorted.FindIndex(s => s.Equals(name, StringComparison.OrdinalIgnoreCase));
+        RefreshPriorityAndExcludeLists(selectExcludeIndex: idx);
     }
 
     private void ExcludeListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -1414,6 +1421,9 @@ public sealed partial class MainWindow : Window
 
     private void AppendLogEntry(LogEntry entry)
     {
+        bool wasAtBottom = ConsoleScrollViewer.ScrollableHeight <= 1.0
+            || ConsoleScrollViewer.VerticalOffset >= ConsoleScrollViewer.ScrollableHeight - LogLineHeight;
+
         _logLines.Add(entry.FormattedLine);
         if (_logLines.Count > 250)
         {
@@ -1430,7 +1440,48 @@ public sealed partial class MainWindow : Window
         ConsoleLineCountText.Text = _logLines.Count <= 1
             ? $"{_logLines.Count} entrée"
             : $"{_logLines.Count} entrées";
-        ConsoleScrollViewer.ChangeView(null, ConsoleScrollViewer.ScrollableHeight, null, disableAnimation: true);
+
+        if (wasAtBottom)
+        {
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            {
+                double maxOffset = ConsoleScrollViewer.ScrollableHeight;
+                double snapped = Math.Round(maxOffset / LogLineHeight) * LogLineHeight;
+                ConsoleScrollViewer.ChangeView(null, Math.Clamp(snapped, 0, maxOffset), null, disableAnimation: true);
+            });
+        }
+    }
+
+    private void ConsoleScrollViewer_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
+    {
+        double maxOffset = ConsoleScrollViewer.ScrollableHeight;
+        if (maxOffset <= 0) return;
+
+        int delta = e.GetCurrentPoint(ConsoleScrollViewer).Properties.MouseWheelDelta;
+        if (delta == 0) return;
+
+        int linesStep = Math.Max(1, Math.Abs(delta) / 120);
+        double direction = delta > 0 ? -1.0 : 1.0;
+        double currentSnapped = Math.Round(ConsoleScrollViewer.VerticalOffset / LogLineHeight) * LogLineHeight;
+        double target = Math.Clamp(currentSnapped + direction * linesStep * LogLineHeight, 0.0, maxOffset);
+
+        ConsoleScrollViewer.ChangeView(null, target, null, disableAnimation: true);
+        e.Handled = true;
+    }
+
+    private void ConsoleScrollViewer_ViewChanged(object? sender, ScrollViewerViewChangedEventArgs e)
+    {
+        if (e.IsIntermediate) return;
+
+        double maxOffset = ConsoleScrollViewer.ScrollableHeight;
+        if (maxOffset <= 0) return;
+
+        double current = ConsoleScrollViewer.VerticalOffset;
+        double snapped = Math.Clamp(Math.Round(current / LogLineHeight) * LogLineHeight, 0.0, maxOffset);
+        if (Math.Abs(snapped - current) > 0.5)
+        {
+            ConsoleScrollViewer.ChangeView(null, snapped, null, disableAnimation: true);
+        }
     }
 
     private void CopyLogsButton_Click(object sender, RoutedEventArgs e)
@@ -1525,6 +1576,12 @@ public sealed partial class MainWindow : Window
         {
             _settings.Language = lang;
             _translator.SetLanguage(lang);
+            if (_tray is not null)
+            {
+                _tray.ShowLabel = _translator.Get("gui", "tray", "show");
+                _tray.ReloadLabel = _translator.Get("gui", "settings", "reload");
+                _tray.QuitLabel = _translator.Get("gui", "tray", "quit");
+            }
             SettingsStore.Save(_settings);
             AppendLogEntry(new LogEntry(DateTime.Now, "INFO", $"Langue sélectionnée : {lang}."));
         }
@@ -1713,10 +1770,17 @@ public sealed partial class MainWindow : Window
 
     private void AppWindow_Closing(AppWindow sender, AppWindowClosingEventArgs args)
     {
-        if (!_forceExit && _settings.CloseToTray)
+        if (!_forceExit)
         {
             args.Cancel = true;
-            MinimizeToTray();
+            if (_settings.CloseToTray)
+            {
+                MinimizeToTray();
+            }
+            else
+            {
+                _ = ForceExitAsync();
+            }
         }
     }
 

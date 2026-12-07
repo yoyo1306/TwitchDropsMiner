@@ -333,12 +333,20 @@ public sealed class TwitchMinerEngine : IDisposable
 
                 case MinerState.Restart:
                     watchCts.Cancel();
+                    if (_watchLoopTask is not null)
+                    {
+                        try { await _watchLoopTask.WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false); } catch { }
+                    }
                     throw new RestartEngineException();
 
                 case MinerState.Exit:
                     SetTrayState(TrayIconState.Pickaxe);
                     SetStatus(T.Get("gui", "status", "exiting"));
                     watchCts.Cancel();
+                    if (_watchLoopTask is not null)
+                    {
+                        try { await _watchLoopTask.WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false); } catch { }
+                    }
                     return;
             }
         }
@@ -659,7 +667,7 @@ public sealed class TwitchMinerEngine : IDisposable
 
             ordered = ordered.OrderBy(c =>
             {
-                int idx = Settings.Priority.IndexOf(c.Game.Name);
+                int idx = Settings.Priority.FindIndex(p => p.Equals(c.Game.Name, StringComparison.OrdinalIgnoreCase));
                 return idx >= 0 ? idx : int.MaxValue;
             });
 
@@ -668,7 +676,7 @@ public sealed class TwitchMinerEngine : IDisposable
                 GameInfo game = campaign.Game;
                 if (!_wantedGames.Contains(game)
                     && !Settings.Exclude.Contains(game.Name)
-                    && (!priorityOnly || Settings.Priority.Contains(game.Name))
+                    && (!priorityOnly || Settings.Priority.Contains(game.Name, StringComparer.OrdinalIgnoreCase))
                     && campaign.CanEarnWithin(nextHour))
                 {
                     _wantedGames.Add(game);
@@ -770,7 +778,15 @@ public sealed class TwitchMinerEngine : IDisposable
         aclChannels.ExceptWith(existingChannels);
         if (aclChannels.Count > 0)
         {
-            await BulkCheckOnlineAsync(aclChannels, ct).ConfigureAwait(false);
+            try
+            {
+                await BulkCheckOnlineAsync(aclChannels, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception ex)
+            {
+                EmitLog("WARN", $"Impossible de vérifier les chaînes ACL : {ex.Message}");
+            }
         }
 
         var newChannels = new HashSet<ChannelInfo>(existingChannels);
@@ -778,8 +794,16 @@ public sealed class TwitchMinerEngine : IDisposable
 
         foreach (GameInfo game in noAclGames)
         {
-            List<ChannelInfo> live = await GetLiveStreamsAsync(game, limit: 20, dropsEnabled: true, ct).ConfigureAwait(false);
-            newChannels.UnionWith(live);
+            try
+            {
+                List<ChannelInfo> live = await GetLiveStreamsAsync(game, limit: 20, dropsEnabled: true, ct).ConfigureAwait(false);
+                newChannels.UnionWith(live);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception ex)
+            {
+                EmitLog("WARN", $"Impossible de lister les streams pour « {game.Name} » : {ex.Message}");
+            }
         }
 
         List<ChannelInfo> ordered = newChannels
@@ -1719,6 +1743,7 @@ public sealed class TwitchMinerEngine : IDisposable
         _runCts?.Dispose();
         WebSockets.Dispose();
         Api.Dispose();
+        ImageCache.Dispose();
         _stateSignal.Dispose();
         _watchRestartSignal.Dispose();
         _authReadySignal.Dispose();

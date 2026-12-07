@@ -21,6 +21,7 @@ public sealed partial class TwitchLoginWindow : Window
     private DeviceCodeResponse? _currentDeviceCode;
     private bool _tokenCaptured;
     private bool _webViewInitialized;
+    private bool _isClosed;
 
     public event Action<string, string?>? AccessTokenAcquired;
 
@@ -35,6 +36,7 @@ public sealed partial class TwitchLoginWindow : Window
         ApplyBrushes();
 
         LoginRoot.Loaded += LoginRoot_Loaded;
+        LoginRoot.ActualThemeChanged += (_, _) => ApplyBrushes();
         Closed += TwitchLoginWindow_Closed;
     }
 
@@ -120,7 +122,7 @@ public sealed partial class TwitchLoginWindow : Window
 
     private async Task InitializeWebViewAsync()
     {
-        if (_webViewInitialized) return;
+        if (_webViewInitialized || _isClosed) return;
         try
         {
             Directory.CreateDirectory(AppPaths.WebView2UserDataDir);
@@ -128,7 +130,9 @@ public sealed partial class TwitchLoginWindow : Window
                 browserExecutableFolder: null,
                 userDataFolder: AppPaths.WebView2UserDataDir,
                 options: null);
+            if (_isClosed) return;
             await LoginWebView.EnsureCoreWebView2Async(env);
+            if (_isClosed) return;
             _webViewInitialized = true;
 
             CoreWebView2 core = LoginWebView.CoreWebView2;
@@ -139,6 +143,7 @@ public sealed partial class TwitchLoginWindow : Window
             core.HistoryChanged += Core_HistoryChanged;
             core.NavigationCompleted += (_, _) =>
             {
+                if (_isClosed) return;
                 WebViewLoadingOverlay.Visibility = Visibility.Collapsed;
                 TryInspectCurrentUrl(core.Source);
             };
@@ -147,6 +152,7 @@ public sealed partial class TwitchLoginWindow : Window
         }
         catch (Exception ex)
         {
+            if (_isClosed) return;
             WebViewLoadingOverlay.Visibility = Visibility.Collapsed;
             WebViewStatusText.Text = $"WebView2 indisponible ({ex.Message}). Bascule vers le mode Code d'activation...";
             SwitchToDeviceCodeMode();
@@ -177,6 +183,7 @@ public sealed partial class TwitchLoginWindow : Window
         _tokenCaptured = true;
         DispatcherQueue.TryEnqueue(() =>
         {
+            if (_isClosed) return;
             AccessTokenAcquired?.Invoke(token, _engine.Api.Client.ClientId);
             Close();
         });
@@ -253,10 +260,17 @@ public sealed partial class TwitchLoginWindow : Window
     private void CopyCodeButton_Click(object sender, RoutedEventArgs e)
     {
         if (_currentDeviceCode is null) return;
-        var pkg = new DataPackage();
-        pkg.SetText(_currentDeviceCode.UserCode);
-        Clipboard.SetContent(pkg);
-        DeviceStatusText.Text = $"Code « {_currentDeviceCode.UserCode} » copié dans le presse-papiers.";
+        try
+        {
+            var pkg = new DataPackage();
+            pkg.SetText(_currentDeviceCode.UserCode);
+            Clipboard.SetContent(pkg);
+            DeviceStatusText.Text = $"Code « {_currentDeviceCode.UserCode} » copié dans le presse-papiers.";
+        }
+        catch
+        {
+            DeviceStatusText.Text = "Impossible d'accéder au presse-papiers.";
+        }
     }
 
     private void OpenActivateUrlButton_Click(object sender, RoutedEventArgs e)
@@ -281,6 +295,7 @@ public sealed partial class TwitchLoginWindow : Window
 
     private void TwitchLoginWindow_Closed(object sender, WindowEventArgs args)
     {
+        _isClosed = true;
         CancelDeviceFlow();
     }
 }

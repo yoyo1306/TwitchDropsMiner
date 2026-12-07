@@ -1,6 +1,8 @@
 #define AppName "Twitch Drops Miner"
 #define AppDataName "TwitchDropsMiner"
-#define AppVersion "2.0.2"
+#ifndef AppVersion
+  #define AppVersion "2.0.3"
+#endif
 #define AppPublisher "TwitchDropsMiner"
 #define AppExeName "TwitchDropsMiner.exe"
 #define PublishDir "..\publish"

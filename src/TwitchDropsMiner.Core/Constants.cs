@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json.Nodes;
 
 namespace TwitchDropsMiner.Core;
@@ -34,8 +35,21 @@ public sealed record ClientInfo(Uri ClientUrl, string ClientId, string UserAgent
 
 public static class Constants
 {
-    public const string AppVersion = "2.0.2";
+    public static string AppVersion { get; } = ResolveAppVersion();
     public const string DefaultLanguage = "Français";
+
+    private static string ResolveAppVersion()
+    {
+        string? info = typeof(Constants).Assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        if (!string.IsNullOrWhiteSpace(info))
+        {
+            int plus = info.IndexOf('+');
+            return plus >= 0 ? info[..plus] : info;
+        }
+        Version? v = typeof(Constants).Assembly.GetName().Version;
+        return v is not null ? $"{v.Major}.{v.Minor}.{v.Build}" : "2.0.3";
+    }
 
     public const int MaxExtraMinutes = 15;
     public const int BaseTopics = 2;

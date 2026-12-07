@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.0.3] — 2026-12-08
+
+### Fiabilité, ergonomie & versioning centralisé
+- **Versioning centralisé (`Directory.Build.props`)** : une seule source de vérité propagée automatiquement aux projets `.NET` (`Core` + `App`), au badge de la barre de titre, à `--version` et à l’installateur Inno Setup (`build.ps1`).
+- **Journal d'activité calé ligne par ligne** : hauteur de ligne fixe (`20 DIP`, `BlockLineHeight`), zone d’affichage de 6 lignes exactes (`120 DIP`) et défilement par cran (molette et barre de défilement) sans jamais couper la ligne du haut ou du bas.
+- **Options épurées** : suppression du bloc explicatif « Comment ça fonctionne ».
+- **Audit & durcissement complet (13 correctifs)** :
+  - **Zone de notification (`TrayIconManager`)** : verrouillage thread-safe + compteur de génération pour éviter qu’une notification de drop ne supprime l’icône si l’app est réduite dans le tray, plus `PostMessage(WM_NULL)` pour fermer proprement le menu contextuel.
+  - **Fermeture asynchrone sans blocage UI** : `AppWindow_Closing` passe désormais par `ForceExitAsync()` au lieu de bloquer le thread UI avec `.GetAwaiter().GetResult()`, et `RunSessionLoopAsync` attend l’arrêt propre de `WatchLoopAsync` sur redémarrage/fermeture.
+  - **Réseau & PubSub** : horodatages `PING`/`PONG` atomiques (`Interlocked`), libération différée de l’ancien `HttpClient` lors d’un changement de qualité de connexion, protection contre un échec isolé de `GetLiveStreamsAsync`/`BulkCheckOnlineAsync` et champs `broadcastSettings`/`broadcaster` nullables.
+  - **Stockage & priorités** : verrous d’écriture atomique sur `log.txt`, `settings.json` et `session.json`, `DateTimeOffset` en `InvariantCulture` dans `ImageCacheService` (`IDisposable`), correspondance insensible à la casse dans Priorités/Exclusions avec retrait mutuel automatique entre les deux listes, mise à jour en direct des libellés du menu tray au changement de langue, et protection contre la fermeture anticipée/presse-papiers dans `TwitchLoginWindow`.
+
 ## [2.0.2] — 2026-12-07
 
 ### Correctifs zone de notification & icône Fluent 3D

@@ -55,8 +55,14 @@ public sealed class TwitchApiClient : IDisposable
         var oldHttp = _http;
         var oldHandler = _handler;
         (_handler, _http) = CreateHttpClient(settings);
-        oldHttp.Dispose();
-        oldHandler.Dispose();
+
+        // Defer disposal briefly so in-flight requests/image downloads finish without ObjectDisposedException
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(TimeSpan.FromSeconds(15)).ConfigureAwait(false);
+            try { oldHttp.Dispose(); } catch { }
+            try { oldHandler.Dispose(); } catch { }
+        });
     }
 
     private (HttpClientHandler Handler, HttpClient Client) CreateHttpClient(AppSettings settings)
@@ -510,8 +516,9 @@ public sealed class TwitchApiClient : IDisposable
             double delay = backoff.NextSeconds();
             try
             {
+                HttpClient client = _http;
                 using HttpRequestMessage clone = await CloneRequestAsync(template, ct).ConfigureAwait(false);
-                HttpResponseMessage resp = await _http.SendAsync(clone, HttpCompletionOption.ResponseContentRead, ct).ConfigureAwait(false);
+                HttpResponseMessage resp = await client.SendAsync(clone, HttpCompletionOption.ResponseContentRead, ct).ConfigureAwait(false);
                 if ((int)resp.StatusCode < 500)
                 {
                     return resp;
@@ -523,7 +530,7 @@ public sealed class TwitchApiClient : IDisposable
             {
                 throw;
             }
-            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or ObjectDisposedException)
             {
                 if (backoff.Steps > 1)
                 {

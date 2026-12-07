@@ -17,7 +17,7 @@ public sealed class AppSettings
     public bool AvailableDropsCheck { get; set; }
     public PriorityMode PriorityMode { get; set; } = PriorityMode.PriorityOnly;
     public List<string> Priority { get; set; } = [];
-    public HashSet<string> Exclude { get; set; } = new(StringComparer.Ordinal);
+    public HashSet<string> Exclude { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     public Uri? GetProxyUri()
     {
@@ -43,9 +43,9 @@ public sealed class AppSettings
             Theme = DarkMode ? "Dark" : "System";
         }
         Priority ??= [];
-        Exclude ??= new HashSet<string>(StringComparer.Ordinal);
-        Priority = Priority.Where(static s => !string.IsNullOrWhiteSpace(s)).Distinct(StringComparer.Ordinal).ToList();
-        Exclude = new HashSet<string>(Exclude.Where(static s => !string.IsNullOrWhiteSpace(s)), StringComparer.Ordinal);
+        Exclude ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        Priority = Priority.Where(static s => !string.IsNullOrWhiteSpace(s)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        Exclude = new HashSet<string>(Exclude.Where(static s => !string.IsNullOrWhiteSpace(s)), StringComparer.OrdinalIgnoreCase);
     }
 }
 

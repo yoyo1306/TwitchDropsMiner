@@ -18,6 +18,7 @@ public static class AppPaths
     public const string DumpFileName = "dump.dat";
 
     private static readonly object InitLock = new();
+    private static readonly object LogLock = new();
     private static bool _initialized;
     private static string _dataDir = string.Empty;
     private static bool _isPortable;
@@ -151,16 +152,19 @@ public static class AppPaths
         try
         {
             EnsureInitialized();
-            string path = LogPath;
-            if (File.Exists(path) && new FileInfo(path).Length > maxBytes)
+            lock (LogLock)
             {
-                string old = path + ".old";
-                if (File.Exists(old)) File.Delete(old);
-                File.Move(path, old);
-            }
+                string path = LogPath;
+                if (File.Exists(path) && new FileInfo(path).Length > maxBytes)
+                {
+                    string old = path + ".old";
+                    if (File.Exists(old)) File.Delete(old);
+                    File.Move(path, old);
+                }
 
-            string line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}\t{message}{Environment.NewLine}";
-            File.AppendAllText(path, line, new UTF8Encoding(false));
+                string line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}\t{message}{Environment.NewLine}";
+                File.AppendAllText(path, line, new UTF8Encoding(false));
+            }
         }
         catch
         {

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -6,13 +7,14 @@ using System.Text.Json.Nodes;
 
 namespace TwitchDropsMiner.Core.Storage;
 
-public sealed class ImageCacheService
+public sealed class ImageCacheService : IDisposable
 {
     private readonly SemaphoreSlim _ioLock = new(1, 1);
     private readonly SemaphoreSlim _downloadSlots = new(6, 6);
     private readonly ConcurrentDictionary<string, DateTimeOffset> _entries = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Task<string?>> _inflight = new(StringComparer.Ordinal);
     private bool _dirty;
+    private bool _disposed;
 
     public ImageCacheService()
     {
@@ -42,7 +44,7 @@ public sealed class ImageCacheService
                     string? file = entryObj["file"]?.GetValue<string>();
                     string? expStr = entryObj["expires"]?.GetValue<string>();
                     if (!string.IsNullOrEmpty(file)
-                        && DateTimeOffset.TryParse(expStr, out DateTimeOffset exp))
+                        && DateTimeOffset.TryParse(expStr, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTimeOffset exp))
                     {
                         if (now < exp && File.Exists(Path.Combine(AppPaths.CacheDir, file)))
                         {
@@ -147,7 +149,7 @@ public sealed class ImageCacheService
                     root[url] = new JsonObject
                     {
                         ["file"] = ComputeFileName(url),
-                        ["expires"] = exp.ToString("O"),
+                        ["expires"] = exp.ToString("O", CultureInfo.InvariantCulture),
                     };
                 }
 
@@ -181,5 +183,13 @@ public sealed class ImageCacheService
             }
         }
         return hex + ext;
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _ioLock.Dispose();
+        _downloadSlots.Dispose();
     }
 }

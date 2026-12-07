@@ -17,7 +17,7 @@ Réécriture native **C# / .NET 10 / WinUI 3** de [DevilXD/TwitchDropsMiner](htt
 
 ## Installation (PC vierge)
 
-Exécuter **`dist\TwitchDropsMiner-Setup-2.0.2.exe`** (installateur Inno Setup 6) :
+Exécuter **`dist\TwitchDropsMiner-Setup-2.0.3.exe`** (installateur Inno Setup 6) :
 
 - Installe l’application dans `C:\Program Files\Twitch Drops Miner`.
 - Place l’icône directement à la racine du **Menu Démarrer** (sans sous-dossier et sans raccourci « Désinstaller » ; désinstallation propre via **Paramètres Windows → Applications**).
@@ -36,6 +36,7 @@ Exécuter **`dist\TwitchDropsMiner-Setup-2.0.2.exe`** (installateur Inno Setup 6
 
 ```text
 twitch-drops-miner\
+    Directory.Build.props               Version unique propagée à .NET et à l’installateur
     TwitchDropsMiner.slnx               Solution .NET 10 (x64)
     build.ps1                           Publication self-contained + compilation Inno Setup 6
     apercu.png                          Aperçu de l’interface Windows 11
@@ -59,7 +60,7 @@ Prérequis de développement : **SDK .NET 10** (`win-x64`) et **Inno Setup 6**.
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-Le script génère la publication autonome dans `publish\` puis l’installateur `dist\TwitchDropsMiner-Setup-2.0.2.exe`.
+Le script lit la version dans `Directory.Build.props`, génère la publication autonome dans `publish\` puis l’installateur `dist\TwitchDropsMiner-Setup-<version>.exe`.
 
 ## Crédits
 

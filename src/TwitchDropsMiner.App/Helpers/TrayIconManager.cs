@@ -96,12 +96,17 @@ public sealed class TrayIconManager : IDisposable
     [DllImport("user32.dll")]
     private static extern uint TrackPopupMenuEx(IntPtr hmenu, uint fuFlags, int x, int y, IntPtr hwnd, IntPtr lptpm);
 
+    [DllImport("user32.dll", EntryPoint = "PostMessageW")]
+    private static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
     private readonly IntPtr _hwnd;
+    private readonly object _sync = new();
     private readonly Dictionary<TrayIconState, IntPtr> _icons = [];
     private TrayIconState _currentState = TrayIconState.Pickaxe;
     private string _currentTip = "Twitch Drops Miner";
     private bool _added;
     private bool _disposed;
+    private int _tempBalloonGen;
     private CancellationTokenSource? _tempBalloonHideCts;
 
     public bool IsVisible => _added;
@@ -149,73 +154,112 @@ public sealed class TrayIconManager : IDisposable
 
     public void EnsureShown()
     {
-        if (_disposed) return;
-        CancelTempBalloonHide();
-        if (_added) return;
-        var nid = CreateBaseData(NifMessage | NifIcon | NifTip | NifShowTip);
-        if (Shell_NotifyIconW(NimAdd, ref nid))
+        lock (_sync)
         {
-            _added = true;
-            nid.uTimeoutOrVersion = NotifyIconVersion4;
-            Shell_NotifyIconW(NimSetVersion, ref nid);
+            if (_disposed) return;
+            _tempBalloonGen++;
+            CancelTempBalloonHideLocked();
+            if (_added) return;
+            var nid = CreateBaseData(NifMessage | NifIcon | NifTip | NifShowTip);
+            if (Shell_NotifyIconW(NimAdd, ref nid))
+            {
+                _added = true;
+                nid.uTimeoutOrVersion = NotifyIconVersion4;
+                Shell_NotifyIconW(NimSetVersion, ref nid);
+            }
         }
     }
 
     public void Hide()
     {
-        CancelTempBalloonHide();
-        if (!_added) return;
-        var nid = CreateBaseData(0);
-        Shell_NotifyIconW(NimDelete, ref nid);
-        _added = false;
+        lock (_sync)
+        {
+            _tempBalloonGen++;
+            CancelTempBalloonHideLocked();
+            if (!_added) return;
+            var nid = CreateBaseData(0);
+            Shell_NotifyIconW(NimDelete, ref nid);
+            _added = false;
+        }
     }
 
     public void SetState(TrayIconState state)
     {
-        _currentState = state;
-        if (!_added) return;
-        var nid = CreateBaseData(NifIcon | NifShowTip);
-        Shell_NotifyIconW(NimModify, ref nid);
+        lock (_sync)
+        {
+            _currentState = state;
+            if (_disposed || !_added) return;
+            var nid = CreateBaseData(NifIcon | NifShowTip);
+            Shell_NotifyIconW(NimModify, ref nid);
+        }
     }
 
     public void UpdateTooltip(TimedDrop? drop)
     {
-        _currentTip = FormatTooltip(drop);
-        if (!_added) return;
-        var nid = CreateBaseData(NifTip | NifShowTip);
-        Shell_NotifyIconW(NimModify, ref nid);
+        string tip = FormatTooltip(drop);
+        lock (_sync)
+        {
+            _currentTip = tip;
+            if (_disposed || !_added) return;
+            var nid = CreateBaseData(NifTip | NifShowTip);
+            Shell_NotifyIconW(NimModify, ref nid);
+        }
     }
 
     public void ShowBalloonNotification(string title, string message, bool keepIconVisible)
     {
-        if (_disposed) return;
-        bool wasAdded = _added;
-        if (!wasAdded)
+        int scheduledGen = 0;
+        CancellationTokenSource? cts = null;
+
+        lock (_sync)
         {
-            EnsureShown();
+            if (_disposed) return;
+            bool wasAdded = _added;
+            if (!wasAdded)
+            {
+                var addNid = CreateBaseData(NifMessage | NifIcon | NifTip | NifShowTip);
+                if (Shell_NotifyIconW(NimAdd, ref addNid))
+                {
+                    _added = true;
+                    addNid.uTimeoutOrVersion = NotifyIconVersion4;
+                    Shell_NotifyIconW(NimSetVersion, ref addNid);
+                }
+            }
+            if (!_added) return;
+
+            var nid = CreateBaseData(NifInfo | NifShowTip);
+            nid.szInfoTitle = Truncate(title, 63);
+            nid.szInfo = Truncate(message, 255);
+            nid.dwInfoFlags = NiifInfo;
+            Shell_NotifyIconW(NimModify, ref nid);
+
+            // If the window is visible (not minimized to tray), auto-remove the temporary icon once the balloon finishes.
+            if (!keepIconVisible && !wasAdded)
+            {
+                CancelTempBalloonHideLocked();
+                scheduledGen = ++_tempBalloonGen;
+                cts = new CancellationTokenSource();
+                _tempBalloonHideCts = cts;
+            }
         }
-        if (!_added) return;
 
-        var nid = CreateBaseData(NifInfo | NifShowTip);
-        nid.szInfoTitle = Truncate(title, 63);
-        nid.szInfo = Truncate(message, 255);
-        nid.dwInfoFlags = NiifInfo;
-        Shell_NotifyIconW(NimModify, ref nid);
-
-        // If the window is visible (not minimized to tray), auto-remove the temporary icon once the balloon finishes.
-        if (!keepIconVisible && !wasAdded)
+        if (cts is not null)
         {
-            CancelTempBalloonHide();
-            var cts = new CancellationTokenSource();
-            _tempBalloonHideCts = cts;
+            CancellationToken token = cts.Token;
             _ = Task.Run(async () =>
             {
                 try
                 {
-                    await Task.Delay(TimeSpan.FromSeconds(8), cts.Token).ConfigureAwait(false);
-                    if (!cts.IsCancellationRequested)
+                    await Task.Delay(TimeSpan.FromSeconds(8), token).ConfigureAwait(false);
+                    lock (_sync)
                     {
-                        Hide();
+                        if (!_disposed && _added && _tempBalloonGen == scheduledGen)
+                        {
+                            var nid = CreateBaseData(0);
+                            Shell_NotifyIconW(NimDelete, ref nid);
+                            _added = false;
+                            CancelTempBalloonHideLocked();
+                        }
                     }
                 }
                 catch (OperationCanceledException) { }
@@ -223,7 +267,7 @@ public sealed class TrayIconManager : IDisposable
         }
     }
 
-    private void CancelTempBalloonHide()
+    private void CancelTempBalloonHideLocked()
     {
         if (_tempBalloonHideCts is not null)
         {
@@ -260,6 +304,7 @@ public sealed class TrayIconManager : IDisposable
             GetCursorPos(out PointStruct pt);
             SetForegroundWindow(_hwnd);
             uint cmd = TrackPopupMenuEx(menu, TpmLeftAlign | TpmBottomAlign | TpmReturnCmd, pt.X, pt.Y, _hwnd, IntPtr.Zero);
+            PostMessage(_hwnd, 0, IntPtr.Zero, IntPtr.Zero);
             switch (cmd)
             {
                 case CmdShow:
@@ -324,13 +369,23 @@ public sealed class TrayIconManager : IDisposable
 
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
-        Hide();
-        foreach (IntPtr hIcon in _icons.Values)
+        lock (_sync)
         {
-            if (hIcon != IntPtr.Zero) DestroyIcon(hIcon);
+            if (_disposed) return;
+            _disposed = true;
+            _tempBalloonGen++;
+            CancelTempBalloonHideLocked();
+            if (_added)
+            {
+                var nid = CreateBaseData(0);
+                Shell_NotifyIconW(NimDelete, ref nid);
+                _added = false;
+            }
+            foreach (IntPtr hIcon in _icons.Values)
+            {
+                if (hIcon != IntPtr.Zero) DestroyIcon(hIcon);
+            }
+            _icons.Clear();
         }
-        _icons.Clear();
     }
 }

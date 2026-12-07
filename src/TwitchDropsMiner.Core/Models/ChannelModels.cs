@@ -22,12 +22,12 @@ public sealed class StreamInfo
 
     public static StreamInfo FromGetStream(JsonObject channelData, bool defaultDropsEnabled)
     {
-        JsonObject streamObj = channelData["stream"]!.AsObject();
-        JsonObject settingsObj = channelData["broadcastSettings"]!.AsObject();
-        GameInfo? game = ParseGame(settingsObj["game"] as JsonObject);
-        long id = DropsCampaign.ParseLong(streamObj["id"]);
-        int viewers = streamObj["viewersCount"]?.GetValue<int>() ?? 0;
-        string title = settingsObj["title"]?.GetValue<string>() ?? string.Empty;
+        JsonObject? streamObj = channelData["stream"] as JsonObject;
+        JsonObject? settingsObj = channelData["broadcastSettings"] as JsonObject;
+        GameInfo? game = ParseGame(settingsObj?["game"] as JsonObject);
+        long id = DropsCampaign.ParseLong(streamObj?["id"]);
+        int viewers = streamObj?["viewersCount"]?.GetValue<int>() ?? 0;
+        string title = settingsObj?["title"]?.GetValue<string>() ?? string.Empty;
         return new StreamInfo(id, game, viewers, title, defaultDropsEnabled);
     }
 
@@ -79,10 +79,10 @@ public sealed class ChannelInfo : IEquatable<ChannelInfo>
 
     public static ChannelInfo FromDirectory(JsonObject streamNode, bool dropsEnabled)
     {
-        JsonObject broadcaster = streamNode["broadcaster"]!.AsObject();
-        long id = DropsCampaign.ParseLong(broadcaster["id"]);
-        string login = broadcaster["login"]?.GetValue<string>() ?? string.Empty;
-        string? displayName = broadcaster["displayName"]?.GetValue<string>();
+        JsonObject? broadcaster = streamNode["broadcaster"] as JsonObject;
+        long id = DropsCampaign.ParseLong(broadcaster?["id"]);
+        string login = broadcaster?["login"]?.GetValue<string>() ?? string.Empty;
+        string? displayName = broadcaster?["displayName"]?.GetValue<string>();
         var channel = new ChannelInfo(id, login, displayName, aclBased: false)
         {
             Stream = StreamInfo.FromDirectory(streamNode, dropsEnabled)
